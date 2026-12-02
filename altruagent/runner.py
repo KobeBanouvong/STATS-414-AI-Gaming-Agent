@@ -292,7 +292,7 @@ class WithReasoning:
 
 
 Decision = Union[int, str, LegalAction, dict, _Resign, _Wait, WithReasoning]
-MessageDecision = Union[SendMessage, _TerminateMessaging]
+MessageDecision = Union[SendMessage, _TerminateMessaging, _Wait]
 
 
 class ChoosesAction(Protocol):
@@ -578,12 +578,12 @@ def _validate_decision(decision: Any, legal_actions: list[LegalAction]) -> Union
 
 
 def _validate_message_decision(decision: Any) -> MessageDecision:
-    if decision is TERMINATE_MESSAGING:
+    if decision is TERMINATE_MESSAGING or decision is WAIT:
         return decision
     if not isinstance(decision, SendMessage):
         raise DecisionError(
             "choose_message must return an altruagent.SendMessage(...) or "
-            f"altruagent.TERMINATE_MESSAGING — got {decision!r} "
+            f"altruagent.WAIT or altruagent.TERMINATE_MESSAGING — got {decision!r} "
             f"({type(decision).__name__})."
         )
     return decision
@@ -751,7 +751,8 @@ def run_game(
     3. If this agent was eliminated (Werewolf), it can no longer act or
        chat: wait (step 6) until the game ends.
     4. If ``phase == "messaging"``: resolve an optional ``choose_message``,
-       validate the result, and submit it (``send_message`` with
+       validate the result, and wait on ``WAIT`` without sending anything.
+       Otherwise submit it (``send_message`` with
        ``message_type="chat"`` or ``"terminate"``). If the round hasn't
        actually advanced yet (``send_message``'s own result still reports
        ``phase != "moving"`` — e.g. this agent terminated but others
@@ -871,6 +872,9 @@ def run_game(
             decision = _validate_message_decision(
                 _invoke_message_decision(message_decision_fn, state, context)
             )
+            if decision is WAIT:
+                state = wait(state, _last_message_seq(state))
+                continue
             try:
                 if decision is TERMINATE_MESSAGING:
                     result = game.send_message(message_type="terminate")
